@@ -334,10 +334,21 @@ async function convertLayer(node, parent, context, parentPath = "") {
 
 function selectedLayer() {
   const selection = figma.currentPage.selection;
+  if (selection.length === 0) {
+    return { problem: "Click a frame or layer in Figma’s Layers panel, then try again." };
+  }
+  if (selection.length > 1) {
+    return { problem: `${selection.length} layers are selected. Select just the frame or layer you want to export.` };
+  }
   const node = selection[0];
-  if (selection.length !== 1 || !node.visible || node.opacity === 0 || typeof node.exportAsync !== "function") return;
+  if (!node.visible) return { problem: `Show “${node.name}” in the Layers panel, then try again.` };
+  if (node.opacity === 0) return { problem: `Increase the opacity of “${node.name}”, then try again.` };
   const renderBounds = node.absoluteRenderBounds;
-  if ((node.width > 0 && node.height > 0) || (renderBounds?.width > 0 && renderBounds?.height > 0)) return node;
+  const hasSize = (node.width > 0 && node.height > 0) || (renderBounds?.width > 0 && renderBounds?.height > 0);
+  if (!hasSize || typeof node.exportAsync !== "function") {
+    return { problem: `“${node.name}” has no exportable bounds. Select a different frame or layer.` };
+  }
+  return { node };
 }
 
 async function createExport(node) {
@@ -383,21 +394,21 @@ figma.showUI(__html__, { width: 400, height: 390, themeColors: true });
 let exporting = false;
 
 function publishSelection() {
-  const node = selectedLayer();
-  figma.ui.postMessage({ type: "selection", name: node?.name });
+  const { node, problem } = selectedLayer();
+  figma.ui.postMessage({ type: "selection", name: node?.name, problem });
 }
 
 figma.on("selectionchange", publishSelection);
 figma.ui.onmessage = async message => {
-  if (message.type === "ready") publishSelection();
-  if (message.type !== "export" || exporting) return;
-  const node = selectedLayer();
+  if (message?.type !== "export" || exporting) return;
+  const { node, problem } = selectedLayer();
   if (!node) {
-    figma.ui.postMessage({ type: "error", message: "Select one visible, non-empty Figma layer." });
+    figma.ui.postMessage({ type: "error", message: problem });
     return;
   }
   exporting = true;
   try {
+    figma.ui.postMessage({ type: "preparing", name: node.name });
     figma.ui.postMessage({ type: "exported", result: await createExport(node) });
   } catch (error) {
     figma.ui.postMessage({ type: "error", message: String(error.message || error) });
@@ -405,3 +416,4 @@ figma.ui.onmessage = async message => {
     exporting = false;
   }
 };
+publishSelection();

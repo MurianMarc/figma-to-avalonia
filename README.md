@@ -6,7 +6,7 @@ This local Figma Design plugin exports a selected frame or layer as an Avalonia 
 
 1. Extract the plugin ZIP and keep `manifest.json`, `code.js`, and `ui.html` together.
 2. Open a Figma Design file in **Figma Desktop**. Use **Plugins → Development → Import plugin from manifest** and choose `manifest.json`.
-3. Run **Figma to Avalonia** from **Plugins → Development**. Select one frame or layer and click **Prepare export**, then **Download ZIP**.
+3. Select a single frame in Figma’s **Layers** panel. Run **Figma to Avalonia** from **Plugins → Development**, click **Prepare export**, then **Download ZIP**. The plugin checks what is selected when you click **Prepare export**.
 
 Figma may require a Figma-generated plugin ID on some setups. If it rejects the manifest's local ID, use **Plugins → Development → New plugin** with **Figma design** and **Custom UI**. Copy the generated `id` into this plugin's `manifest.json`, then import this manifest again.
 

@@ -60,8 +60,8 @@
 </head>
 <body>
   <h1>Export selection to Avalonia</h1>
-  <p id="selection" class="selection" aria-live="polite">Select one visible layer or frame.</p>
-  <button id="prepare" type="button" disabled>Prepare export</button>
+  <p id="selection" class="selection" aria-live="polite">Choose a frame or layer in Figma.</p>
+  <button id="prepare" type="button">Prepare export</button>
   <a id="download" class="download" hidden>Download ZIP</a>
   <p id="status" role="status"></p>
   <details id="details" hidden>
@@ -72,19 +72,14 @@
     const selection = document.getElementById("selection");
     const prepare = document.getElementById("prepare");
     const download = document.getElementById("download");
-    const status = document.getElementById("status");
+    const statusLabel = document.getElementById("status");
     const details = document.getElementById("details");
     const notes = document.getElementById("notes");
-    let busy = false;
-    let hasSelection = false;
+    let replyTimeout;
     let downloadUrl;
 
     function send(type) {
       parent.postMessage({ pluginMessage: { type } }, "*");
-    }
-
-    function updateButton() {
-      prepare.disabled = busy || !hasSelection;
     }
 
     function clearResult() {
@@ -170,34 +165,43 @@
     }
 
     prepare.addEventListener("click", () => {
-      busy = true;
+      prepare.disabled = true;
       clearResult();
-      updateButton();
-      status.classList.remove("error");
-      status.textContent = "Preparing AXAML and assets…";
+      statusLabel.classList.remove("error");
+      statusLabel.textContent = "Checking the Figma selection…";
+      replyTimeout = setTimeout(() => {
+        prepare.disabled = false;
+        showError("Figma didn’t respond. Close the plugin and reopen it with your frame selected.");
+      }, 7000);
       send("export");
     });
 
     function showError(message) {
-      status.classList.add("error");
-      status.textContent = message;
+      statusLabel.classList.add("error");
+      statusLabel.textContent = message;
     }
 
     window.addEventListener("message", event => {
-      if (event.source !== parent || !event.data?.pluginMessage) return;
-      const message = event.data.pluginMessage;
+      const message = event.data?.pluginMessage;
+      if (!message) return;
       if (message.type === "selection") {
-        hasSelection = typeof message.name === "string";
-        selection.textContent = hasSelection ? message.name : "Select one visible layer or frame.";
+        selection.textContent = message.name || message.problem;
+      } else if (message.type === "preparing") {
+        clearTimeout(replyTimeout);
+        prepare.disabled = true;
+        selection.textContent = message.name;
+        statusLabel.classList.remove("error");
+        statusLabel.textContent = "Preparing AXAML and assets…";
       } else if (message.type === "exported") {
-        busy = false;
+        clearTimeout(replyTimeout);
+        prepare.disabled = false;
         const { name, files, assetCount, notes: conversionNotes } = message.result;
         try {
           downloadUrl = URL.createObjectURL(zip(files));
           download.href = downloadUrl;
           download.download = name + ".zip";
           download.hidden = false;
-          status.textContent = name + ".axaml" + (assetCount
+          statusLabel.textContent = name + ".axaml" + (assetCount
             ? ` and ${assetCount} PNG ${assetCount === 1 ? "asset" : "assets"}`
             : "") + " ready.";
           for (const note of conversionNotes) {
@@ -210,13 +214,11 @@
           showError(error.message || String(error));
         }
       } else if (message.type === "error") {
-        busy = false;
+        clearTimeout(replyTimeout);
+        prepare.disabled = false;
         showError(message.message);
       }
-      updateButton();
     });
-
-    send("ready");
   </script>
 </body>
 </html>
