@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Figma to Avalonia</title>
+  <title>Figma to WPF and Avalonia</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -23,6 +23,21 @@
       border-radius: 6px;
       overflow-wrap: anywhere;
     }
+    .field, .follow {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    select {
+      padding: 5px 8px;
+      background: var(--figma-color-bg, #fff);
+      color: inherit;
+      border: 1px solid var(--figma-color-border, #dedede);
+      border-radius: 5px;
+      font: inherit;
+    }
+    input[type="checkbox"] { margin: 0; }
     button, a.download {
       display: inline-flex;
       min-height: 36px;
@@ -59,8 +74,15 @@
   </style>
 </head>
 <body>
-  <h1>Export selection to Avalonia</h1>
+  <h1>Export Figma design</h1>
   <p id="selection" class="selection" aria-live="polite">Choose a frame or layer in Figma.</p>
+  <label class="field">Export for
+    <select id="framework">
+      <option value="avalonia">Avalonia</option>
+      <option value="wpf">WPF</option>
+    </select>
+  </label>
+  <label class="follow"><input id="prototype" type="checkbox"> Include linked frames and transitions</label>
   <button id="prepare" type="button">Prepare export</button>
   <a id="download" class="download" hidden>Download ZIP</a>
   <p id="status" role="status"></p>
@@ -70,6 +92,8 @@
   </details>
   <script>
     const selection = document.getElementById("selection");
+    const framework = document.getElementById("framework");
+    const prototype = document.getElementById("prototype");
     const prepare = document.getElementById("prepare");
     const download = document.getElementById("download");
     const statusLabel = document.getElementById("status");
@@ -78,8 +102,8 @@
     let replyTimeout;
     let downloadUrl;
 
-    function send(type) {
-      parent.postMessage({ pluginMessage: { type } }, "*");
+    function setBusy(busy) {
+      framework.disabled = prototype.disabled = prepare.disabled = busy;
     }
 
     function clearResult() {
@@ -164,16 +188,26 @@
       return new Blob([...contents, ...directory, end.buffer], { type: "application/zip" });
     }
 
+    for (const setting of [framework, prototype]) {
+      setting.addEventListener("change", () => {
+        clearResult();
+        statusLabel.classList.remove("error");
+        statusLabel.textContent = "";
+      });
+    }
+
     prepare.addEventListener("click", () => {
-      prepare.disabled = true;
+      setBusy(true);
       clearResult();
       statusLabel.classList.remove("error");
       statusLabel.textContent = "Checking the Figma selection…";
       replyTimeout = setTimeout(() => {
-        prepare.disabled = false;
+        setBusy(false);
         showError("Figma didn’t respond. Close the plugin and reopen it with your frame selected.");
       }, 7000);
-      send("export");
+      parent.postMessage({
+        pluginMessage: { type: "export", framework: framework.value, prototype: prototype.checked }
+      }, "*");
     });
 
     function showError(message) {
@@ -188,20 +222,23 @@
         selection.textContent = message.name || message.problem;
       } else if (message.type === "preparing") {
         clearTimeout(replyTimeout);
-        prepare.disabled = true;
+        setBusy(true);
         selection.textContent = message.name;
         statusLabel.classList.remove("error");
-        statusLabel.textContent = "Preparing AXAML and assets…";
+        statusLabel.textContent = "Preparing XAML and assets…";
       } else if (message.type === "exported") {
         clearTimeout(replyTimeout);
-        prepare.disabled = false;
-        const { name, files, assetCount, notes: conversionNotes } = message.result;
+        setBusy(false);
+        const { name, files, assetCount, screenCount, linked, extension, notes: conversionNotes } = message.result;
         try {
           downloadUrl = URL.createObjectURL(zip(files));
           download.href = downloadUrl;
           download.download = name + ".zip";
           download.hidden = false;
-          statusLabel.textContent = name + ".axaml" + (assetCount
+          const output = linked
+            ? `${name} (${screenCount} ${screenCount === 1 ? "frame" : "frames"})`
+            : name + extension;
+          statusLabel.textContent = output + (assetCount
             ? ` and ${assetCount} PNG ${assetCount === 1 ? "asset" : "assets"}`
             : "") + " ready.";
           for (const note of conversionNotes) {
@@ -215,7 +252,7 @@
         }
       } else if (message.type === "error") {
         clearTimeout(replyTimeout);
-        prepare.disabled = false;
+        setBusy(false);
         showError(message.message);
       }
     });
